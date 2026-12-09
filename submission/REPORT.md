@@ -5,7 +5,7 @@
 | Mục | Ghi nhận |
 |---|---|
 | Mode và model thực dùng | _(điền)_ |
-| Lý do chọn ngưỡng trước val | _(điền)_ |
+| Lý do chọn ngưỡng trước val | Dùng ngưỡng chuẩn của PREREG: `min_net_gain=4` (+10 pp trên 40 cặp để mức tăng đủ rõ), `max_broken=2` (hạn chế làm hỏng bài cũ), `max_protected_broken=0` và `max_critical=0` (không chấp nhận hồi quy protected hay lỗi nghiêm trọng), `max_token_increase_pct=20` (tránh nhồi context), `require_significance=false` với `alpha=0.10` (vẫn báo p-value và CI 90% để theo dõi). |
 | Có dùng ứng viên mẫu hoặc sửa tay không | _(điền)_ |
 
 ## Bảng từ bằng chứng
