@@ -19,7 +19,63 @@ def build_reflection_prompt(clusters: list[dict], config_dir: Path, max_cards: i
 
     Xem docs/GUIDE.md § CP3, docs/CONTRACTS.md § Proposer.
     """
-    raise NotImplementedError("TODO T3: build_reflection_prompt")
+    import json
+
+    if max_cards < 0:
+        raise ValueError("max_cards không được âm")
+    for cluster in clusters:
+        if not isinstance(cluster, dict) or cluster.get("split") != "dev":
+            raise ValueError("Chỉ chấp nhận cụm thuộc split dev")
+
+    config_dir = Path(config_dir)
+    limit = min(3, max_cards)
+    cards: list[dict] = []
+    for cluster in clusters[:limit]:
+        summary_events: list[dict] = []
+        for ev in cluster.get("evidence", []):
+            if not isinstance(ev, dict) or ev.get("split", "dev") != "dev":
+                raise ValueError("Evidence ngoài split dev")
+            raw_ev = ev.get("event", {})
+            summary_events.append({
+                "suite": raw_ev.get("suite"),
+                "passed": raw_ev.get("passed"),
+                "attempt": raw_ev.get("attempt"),
+                "failed_tags": raw_ev.get("failed_tags", []),
+            })
+        cards.append({
+            "key": cluster["key"],
+            "count": len(cluster.get("task_ids", [])),
+            "events": summary_events,
+        })
+
+    config: dict[str, str] = {}
+    prompt_path = config_dir / "system_prompt.md"
+    if prompt_path.is_file():
+        config["system_prompt.md"] = prompt_path.read_text(encoding="utf-8")
+    skills_dir = config_dir / "skills"
+    if skills_dir.is_dir():
+        for skill_path in sorted(skills_dir.glob("*.md")):
+            if skill_path.is_file():
+                config[f"skills/{skill_path.name}"] = skill_path.read_text(encoding="utf-8")
+    memory_path = config_dir / "memory.jsonl"
+    if memory_path.is_file():
+        config["memory.jsonl"] = memory_path.read_text(encoding="utf-8")
+
+    payload = {
+        "split": "dev",
+        "cards": cards,
+        "config": config,
+    }
+    return [
+        {
+            "role": "system",
+            "content": "Analyze dev failure clusters and propose one minimal config improvement as JSON.",
+        },
+        {
+            "role": "user",
+            "content": json.dumps(payload, ensure_ascii=False),
+        },
+    ]
 
 
 def make_candidate(proposal: Proposal, base_dir: Path, out_dir: Path) -> Path:
@@ -36,4 +92,45 @@ def make_candidate(proposal: Proposal, base_dir: Path, out_dir: Path) -> Path:
 
     Xem docs/GUIDE.md § CP3, docs/CONTRACTS.md § Proposer.
     """
-    raise NotImplementedError("TODO T3: make_candidate")
+    import shutil
+    from harness.contracts import atomic_text
+
+    base_dir = Path(base_dir)
+    out_dir = Path(out_dir)
+    if out_dir.exists():
+        raise ValueError("Thư mục ứng viên đã tồn tại")
+    if not proposal.content or not proposal.content.strip():
+        raise ValueError("Nội dung đề xuất rỗng")
+
+    shutil.copytree(base_dir, out_dir)
+    try:
+        target = out_dir / proposal.target_file
+        if proposal.change_type == "edit_prompt":
+            before = target.read_text(encoding="utf-8") if target.is_file() else ""
+            after = proposal.content
+            if after.replace("\r\n", "\n") == before.replace("\r\n", "\n"):
+                raise ValueError("Thay đổi rỗng")
+            atomic_text(target, after)
+        elif proposal.change_type == "add_skill":
+            if target.exists():
+                raise ValueError("Tệp skill đã tồn tại")
+            before = ""
+            after = proposal.content
+            atomic_text(target, after)
+        elif proposal.change_type == "add_memory":
+            before = target.read_text(encoding="utf-8") if target.is_file() else ""
+            new_lines = proposal.content.strip()
+            prefix = before.rstrip("\r\n") + "\n" if before.strip() else ""
+            after = prefix + new_lines + "\n"
+            if after.replace("\r\n", "\n") == before.replace("\r\n", "\n"):
+                raise ValueError("Thay đổi rỗng")
+            atomic_text(target, after)
+        else:
+            raise ValueError(f"change_type không hợp lệ: {proposal.change_type}")
+
+        write_candidate_record(out_dir, proposal, before, after)
+    except Exception:
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        raise
+    return out_dir
